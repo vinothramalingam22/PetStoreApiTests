@@ -7,11 +7,11 @@ using System.Text.Json;
 
 namespace PetStoreApiTests.Tests
 {
-    public class PetApiTests
+    public class PetApiTests : IDisposable
     {
         private RestClient _client;
         private ApiClient _apiClient;
-        private long _petId;
+        private static long _petId;
 
         [SetUp]
         public void Setup()
@@ -69,11 +69,13 @@ namespace PetStoreApiTests.Tests
             var response = _apiClient.PollUntilSuccess($"pet/{_petId}", Method.Get);
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
-            var pet = JsonSerializer.Deserialize<Pet>(response.Content, new JsonSerializerOptions
+            Assert.That(response.Content, Is.Not.Null, "Response content should not be null");
+            var pet = JsonSerializer.Deserialize<Pet>(response.Content!, new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true
             });
-            Assert.That(pet.status, Is.EqualTo("sold"));
+            Assert.That(pet, Is.Not.Null, "Deserialized pet should not be null");
+            Assert.That(pet!.status, Is.EqualTo("sold"));
         }
 
         [Test, Order(4)]
@@ -87,20 +89,31 @@ namespace PetStoreApiTests.Tests
         [Test, Order(5)]
         public void GetDeletedPet_ShouldReturnNotFound()
         {
+            // Ensure the pet ID is valid
             Assume.That(_petId, Is.GreaterThan(0));
+            // Poll the API to confirm the pet is deleted
+            var deleteConfirmationResponse = _apiClient.PollUntilSuccess($"pet/{_petId}", Method.Delete);
+            Assert.That(deleteConfirmationResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK), "Pet deletion failed.");
+
+            // Attempt to retrieve the deleted pet
             var response = _apiClient.PollUntilSuccess($"pet/{_petId}", Method.Get);
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "Deleted pet should return NotFound.");
         }
 
         public class Pet
         {
             public long id { get; set; }
-            public string name { get; set; }
-            public string status { get; set; }
+            public string? name { get; set; }
+            public string? status { get; set; }
         }
 
         [TearDown]
         public void TearDown()
+        {
+            _client?.Dispose();
+        }
+
+        public void Dispose()
         {
             _client?.Dispose();
         }
